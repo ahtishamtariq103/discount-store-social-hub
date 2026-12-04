@@ -74,7 +74,8 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
 
  <section class="card" id="productsCard" hidden>
   <h2>Your Products</h2>
-  <p class="muted">Edit, delete, create captions and prepare sharing for each product.</p>
+  <p class="muted">Har product ko edit/delete karein ya usi product ko social platforms par share karne ke liye tayyar karein.</p>
+  <p class="note">Share button caption copy karega aur platform kholega. Jahan browser/app support kare, Share Image & Caption se phone ka share menu khulega. Final upload/post platform par confirm karna hoga.</p>
   <div id="products" class="products"></div>
  </section>
 
@@ -87,7 +88,7 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
    <button class="secondary" id="whatsappBtn">Share on WhatsApp</button>
    <button class="secondary" id="facebookBtn">Facebook Share Link</button>
   </div>
-  <p class="note">Instagram, TikTok aur YouTube par image/video manually upload karni hogi. Caption copy karke wahan paste karein. Facebook share button website ka link share karta hai, direct group posting nahi.</p>
+  <p class="note">Platform buttons app/site kholte hain aur caption copy karte hain. Image upload aur final publishing platform par confirm karni hogi. Direct Facebook Groups auto-posting tabhi mumkin hai jab Meta ki official API us group aur account ko permission de.</p>
   <div class="actions">
    <button class="light" id="instagramBtn">Open Instagram</button>
    <button class="light" id="tiktokBtn">Open TikTok</button>
@@ -194,10 +195,26 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
    const cat=document.createElement("div");cat.className="muted";cat.textContent=p.category||"";box.appendChild(cat);
    const desc=document.createElement("p");desc.textContent=p.description||"";box.appendChild(desc);
    const row=document.createElement("div");row.className="actions";
-   const edit=makeButton("Edit","secondary",()=>startEdit(p));
-   const del=makeButton("Delete","danger",()=>deleteProduct(p));
-   const cap=makeButton("Caption & Share","",()=>showCaption(p));
-   row.append(edit,del,cap);box.appendChild(row);host.appendChild(box);
+   row.append(
+    makeButton("Edit","secondary",()=>startEdit(p)),
+    makeButton("Delete","danger",()=>deleteProduct(p)),
+    makeButton("Caption","",()=>showCaption(p))
+   );
+   box.appendChild(row);
+   const shareTitle=document.createElement("div");shareTitle.className="note";shareTitle.style.marginTop="10px";shareTitle.textContent="Share this product:";box.appendChild(shareTitle);
+   const shareRow=document.createElement("div");shareRow.className="actions";
+   shareRow.append(
+    makeButton("Facebook","light",()=>shareProduct("facebook",p)),
+    makeButton("Instagram","light",()=>shareProduct("instagram",p)),
+    makeButton("TikTok","light",()=>shareProduct("tiktok",p)),
+    makeButton("YouTube","light",()=>shareProduct("youtube",p)),
+    makeButton("WhatsApp","light",()=>shareProduct("whatsapp",p))
+   );
+   box.appendChild(shareRow);
+   const nativeRow=document.createElement("div");nativeRow.className="actions";
+   nativeRow.append(makeButton("Share Image + Caption","",()=>nativeShareProduct(p)));
+   box.appendChild(nativeRow);
+   host.appendChild(box);
   }
   if(!data||!data.length)host.textContent="Abhi koi product add nahi hua.";
  }
@@ -215,6 +232,55 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
   if(error){status("Delete error: "+error.message);return;}
   if(p.image_path)await db.storage.from("social-product-images").remove([p.image_path]);
   status("Product delete ho gaya.");setVisible("captionCard",false);await loadProducts();
+ }
+ async function getProductImageFile(p){
+  if(!p.image_path) return null;
+  const {data,error}=await db.storage.from("social-product-images").download(p.image_path);
+  if(error) throw error;
+  const ext=(p.image_path.split(".").pop()||"jpg").toLowerCase();
+  const mime=ext==="png"?"image/png":ext==="webp"?"image/webp":"image/jpeg";
+  return new File([data],(p.name||"product").replace(/[^a-z0-9_-]/gi,"-")+"."+ext,{type:mime});
+ }
+ async function nativeShareProduct(p){
+  const caption=makeCaption(p);
+  try{
+   const file=await getProductImageFile(p);
+   if(file && navigator.share && navigator.canShare && navigator.canShare({files:[file]})){
+    await navigator.share({title:p.name,text:caption,files:[file]});
+   }else if(navigator.share){
+    await navigator.share({title:p.name,text:caption});
+   }else{
+    await navigator.clipboard.writeText(caption);
+    alert("Caption copy ho gaya. Platform open karke image select/upload karein.");
+   }
+  }catch(e){
+   if(e.name!=="AbortError") alert("Share menu available nahi hua. Caption copy karke platform par image manually upload karein.");
+  }
+ }
+ async function shareProduct(platform,p){
+  const caption=makeCaption(p);
+  try{await navigator.clipboard.writeText(caption);}catch(e){}
+  const destinations={
+   facebook:"https://www.facebook.com/",
+   instagram:"https://www.instagram.com/",
+   tiktok:"https://www.tiktok.com/upload",
+   youtube:"https://studio.youtube.com/",
+   whatsapp:"https://wa.me/?text="+encodeURIComponent(caption)
+  };
+  if(platform==="whatsapp"){
+   window.open(destinations.whatsapp,"_blank","noopener");
+   return;
+  }
+  window.open(destinations[platform],"_blank","noopener");
+  if(platform==="facebook"){
+   alert("Facebook open ho gaya aur caption copy kar diya hai. Create post mein image select karke caption paste karein. Groups/Page posting aapke Facebook permissions ke mutabiq hogi.");
+  }else if(platform==="instagram"){
+   alert("Instagram open ho gaya aur caption copy kar diya hai. Create par ja kar product image upload karein aur caption paste karein.");
+  }else if(platform==="tiktok"){
+   alert("TikTok upload page open ho gaya aur caption copy kar diya hai. Video select karein; photo post availability account/app par depend karti hai.");
+  }else if(platform==="youtube"){
+   alert("YouTube Studio open ho gaya aur caption copy kar diya hai. Video upload karke title/description paste karein. YouTube par image-only product post nahi, video/Short upload karein.");
+  }
  }
  function makeCaption(p){
   const price=p.price==null?"":("\nPrice: Rs. "+Number(p.price).toLocaleString("en-PK"));
