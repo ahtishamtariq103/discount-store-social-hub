@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Discount Store Social Hub</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    *{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:#f5f5f7;color:#222}
+    .wrap{max-width:1000px;margin:30px auto;padding:16px}.card{background:#fff;padding:22px;border-radius:14px;box-shadow:0 3px 18px #0000000d;margin-bottom:18px}
+    h1{margin:0 0 8px;font-size:26px}.muted{color:#666;font-size:14px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+    input,textarea,button{font:inherit;width:100%;padding:12px;border:1px solid #ddd;border-radius:8px;margin-top:7px}
+    textarea{min-height:90px;resize:vertical}button{background:#171717;color:#fff;border:0;cursor:pointer;font-weight:600}
+    button.secondary{background:#eee;color:#222}button:disabled{opacity:.5;cursor:not-allowed}
+    label{font-size:13px;font-weight:600;display:block;margin-top:12px}.actions{display:flex;gap:10px}.actions button{width:auto;flex:1}
+    .status{padding:11px;border-radius:8px;background:#f0f4ff;margin-top:12px;font-size:14px;white-space:pre-wrap}
+    .products{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+    .product{border:1px solid #eee;border-radius:10px;padding:12px;overflow:hidden}.product img{width:100%;height:170px;object-fit:cover;border-radius:8px;background:#eee}
+    .product h3{margin:10px 0 5px;font-size:17px}.price{font-weight:bold;margin:5px 0}
+    @media(max-width:650px){.grid{grid-template-columns:1fr}.wrap{margin:10px auto;padding:10px}.card{padding:16px}}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>Discount Store Social Hub</h1>
+    <p class="muted">Add your product once and save it securely online.</p>
+  </div>
+
+  <section class="card" id="setupCard">
+    <h2>Connect Supabase</h2>
+    <p class="muted">Apna Supabase Project URL aur Publishable Key neeche enter karein. Ye isi browser mein save honge.</p>
+    <label>Supabase Project URL</label>
+    <input id="projectUrl" value="https://axlqrwtbsqwziyzwwfbn.supabase.co" placeholder="https://your-project.supabase.co">
+    <label>Supabase Publishable Key</label>
+    <input id="publishableKey" type="password" placeholder="sb_publishable_...">
+    <button id="connectBtn">Connect</button>
+    <div class="muted" style="margin-top:8px">Secret / service_role key yahan kabhi enter na karein.</div>
+  </section>
+
+  <section class="card" id="authCard" hidden>
+    <h2>Account Login</h2>
+    <p class="muted">Apna Social Hub account banayein ya login karein.</p>
+    <label>Email</label><input id="email" type="email" placeholder="you@example.com">
+    <label>Password</label><input id="password" type="password" placeholder="At least 6 characters">
+    <div class="actions">
+      <button id="signupBtn">Create Account</button>
+      <button class="secondary" id="loginBtn">Login</button>
+    </div>
+  </section>
+
+  <section class="card" id="appCard" hidden>
+    <div class="actions" style="align-items:center">
+      <div style="flex:2"><h2 style="margin:0">Add Product</h2><p class="muted" id="loggedInAs"></p></div>
+      <button class="secondary" id="logoutBtn">Logout</button>
+    </div>
+    <div class="grid">
+      <div><label>Product Name *</label><input id="name" placeholder="e.g. Cute Duck Tissue Box"></div>
+      <div><label>Category</label><input id="category" placeholder="Home & Decor"></div>
+      <div><label>Price (PKR)</label><input id="price" type="number" min="0" placeholder="550"></div>
+      <div><label>Product Image</label><input id="photo" type="file" accept="image/png,image/jpeg,image/webp"></div>
+    </div>
+    <label>Description</label><textarea id="description" placeholder="Write a short product description..."></textarea>
+    <button id="saveBtn">Save Product</button>
+    <div id="status" class="status">Connect Supabase and login to begin.</div>
+  </section>
+
+  <section class="card" id="productsCard" hidden>
+    <h2>Your Products</h2>
+    <div id="products" class="products"></div>
+  </section>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let supabase = null;
+  let currentUser = null;
+
+  function showStatus(message) { $("status").textContent = message; }
+  function show(el, yes) { $(el).hidden = !yes; }
+
+  $("connectBtn").addEventListener("click", async () => {
+    const url = $("projectUrl").value.trim();
+    const key = $("publishableKey").value.trim();
+    if (!url || !key) { alert("Project URL aur Publishable Key enter karein."); return; }
+    try {
+      supabase = window.supabase.createClient(url, key);
+      localStorage.setItem("ds_social_url", url);
+      localStorage.setItem("ds_social_key", key);
+      show("authCard", true);
+      showStatus("Supabase connected. Ab account create karein ya login karein.");
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session) await onLoggedIn(session.user);
+    } catch (e) { alert("Connection error: " + e.message); }
+  });
+
+  const savedUrl = localStorage.getItem("ds_social_url");
+  const savedKey = localStorage.getItem("ds_social_key");
+  if (savedUrl) $("projectUrl").value = savedUrl;
+  if (savedKey) $("publishableKey").value = savedKey;
+
+  $("signupBtn").addEventListener("click", async () => {
+    if (!supabase) return alert("Pehle Connect karein.");
+    const email = $("email").value.trim(), password = $("password").value;
+    if (!email || password.length < 6) return alert("Valid email aur kam az kam 6 characters ka password enter karein.");
+    const { data, error } = await supabase.auth.signUp({ email, password });
+    if (error) return alert(error.message);
+    if (data.session) await onLoggedIn(data.user);
+    else alert("Account request ho gayi. Email verification link check karein, phir login karein.");
+  });
+
+  $("loginBtn").addEventListener("click", async () => {
+    if (!supabase) return alert("Pehle Connect karein.");
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: $("email").value.trim(), password: $("password").value
+    });
+    if (error) return alert(error.message);
+    await onLoggedIn(data.user);
+  });
+
+  async function onLoggedIn(user) {
+    currentUser = user;
+    show("authCard", false); show("appCard", true); show("productsCard", true);
+    $("loggedInAs").textContent = "Logged in: " + user.email;
+    showStatus("Login successful. Product add kar sakte hain.");
+    await loadProducts();
+  }
+
+  $("logoutBtn").addEventListener("click", async () => {
+    await supabase.auth.signOut();
+    currentUser = null;
+    show("appCard", false); show("productsCard", false); show("authCard", true);
+  });
+
+  $("saveBtn").addEventListener("click", async () => {
+    if (!currentUser) return showStatus("Pehle login karein.");
+    const name = $("name").value.trim();
+    if (!name) return showStatus("Product name zaroor likhein.");
+    $("saveBtn").disabled = true;
+    try {
+      let imagePath = null;
+      const file = $("photo").files[0];
+      if (file) {
+        if (file.size > 5 * 1024 * 1024) throw new Error("Image 5MB se chhoti honi chahiye.");
+        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+        imagePath = currentUser.id + "/" + Date.now() + "-" + safeName;
+        const { error: uploadError } = await supabase.storage.from("social-product-images").upload(imagePath, file, { upsert: false });
+        if (uploadError) throw uploadError;
+      }
+      const rawPrice = $("price").value.trim();
+      const product = {
+        name,
+        category: $("category").value.trim() || null,
+        price: rawPrice ? Number(rawPrice) : null,
+        description: $("description").value.trim() || null,
+        image_path: imagePath
+      };
+      const { error } = await supabase.from("social_products").insert(product);
+      if (error) throw error;
+      showStatus("Product successfully save ho gaya!");
+      ["name","category","price","description","photo"].forEach(id => $(id).value = "");
+      await loadProducts();
+    } catch (e) {
+      showStatus("Error: " + (e.message || "Product save nahi ho saka."));
+    } finally { $("saveBtn").disabled = false; }
+  });
+
+  async function loadProducts() {
+    const { data, error } = await supabase.from("social_products").select("*").order("created_at", { ascending: false });
+    if (error) { showStatus("Products load error: " + error.message); return; }
+    const container = $("products");
+    container.innerHTML = "";
+    for (const p of (data || [])) {
+      let imageUrl = "";
+      if (p.image_path) {
+        const { data: signed } = await supabase.storage.from("social-product-images").createSignedUrl(p.image_path, 3600);
+        if (signed) imageUrl = signed.signedUrl;
+      }
+      const item = document.createElement("div");
+      item.className = "product";
+      if (imageUrl) {
+        const img = document.createElement("img"); img.src = imageUrl; img.alt = p.name; item.appendChild(img);
+      }
+      const title = document.createElement("h3"); title.textContent = p.name; item.appendChild(title);
+      const price = document.createElement("div"); price.className = "price"; price.textContent = p.price == null ? "" : "PKR " + Number(p.price).toLocaleString("en-PK"); item.appendChild(price);
+      const category = document.createElement("div"); category.className = "muted"; category.textContent = p.category || ""; item.appendChild(category);
+      const desc = document.createElement("p"); desc.textContent = p.description || ""; item.appendChild(desc);
+      container.appendChild(item);
+    }
+    if (!data || !data.length) container.textContent = "Abhi koi product add nahi hua.";
+  }
+})();
+</script>
+</body>
+</html>
