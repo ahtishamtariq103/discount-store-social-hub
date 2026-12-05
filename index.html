@@ -56,6 +56,12 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
    <div style="flex:2"><h2 id="formHeading">Add Product</h2><p class="muted" id="loggedInAs"></p></div>
    <button class="secondary" id="logoutBtn">Logout</button>
   </div>
+  <div class="card" style="box-shadow:none;border:1px solid #eee;margin-top:12px">
+   <h2>Social Accounts</h2>
+   <p class="note">Facebook login se account identity link hogi. Is se abhi automatic posting enable nahi hoti; publishing ke liye secure backend aur platform approvals bhi darkaar hain.</p>
+   <button id="connectFacebookBtn">Connect Facebook & Instagram</button>
+   <div id="socialStatus" class="status">Facebook / Instagram abhi connect nahi kiye gaye.</div>
+  </div>
   <input id="editId" type="hidden">
   <input id="oldImagePath" type="hidden">
   <div class="grid">
@@ -75,7 +81,7 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
  <section class="card" id="productsCard" hidden>
   <h2>Your Products</h2>
   <p class="muted">Har product ko edit/delete karein ya usi product ko social platforms par share karne ke liye tayyar karein.</p>
-  <p class="note">Share button caption copy karega aur platform kholega. Jahan browser/app support kare, Share Image & Caption se phone ka share menu khulega. Final upload/post platform par confirm karna hoga.</p>
+  <p class="note">Share buttons platform kholte hain aur caption copy karte hain. Final upload/post platform par confirm karna hoga.</p>
   <div id="products" class="products"></div>
  </section>
 
@@ -88,7 +94,6 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
    <button class="secondary" id="whatsappBtn">Share on WhatsApp</button>
    <button class="secondary" id="facebookBtn">Facebook Share Link</button>
   </div>
-  <p class="note">Platform buttons app/site kholte hain aur caption copy karte hain. Image upload aur final publishing platform par confirm karni hogi. Direct Facebook Groups auto-posting tabhi mumkin hai jab Meta ki official API us group aur account ko permission de.</p>
   <div class="actions">
    <button class="light" id="instagramBtn">Open Instagram</button>
    <button class="light" id="tiktokBtn">Open TikTok</button>
@@ -103,6 +108,7 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
  let db = null, user = null, activeProduct = null;
  const setVisible = (id, yes) => $(id).hidden = !yes;
  const status = msg => $("status").textContent = msg;
+ const socialStatus = msg => $("socialStatus").textContent = msg;
 
  $("connectBtn").addEventListener("click", async () => {
   const url = $("projectUrl").value.trim(), key = $("publishableKey").value.trim();
@@ -117,6 +123,7 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
    else alert("Supabase connect ho gaya. Ab login karein ya account create karein.");
   } catch(e) { alert("Connection error: " + e.message); }
  });
+
  const savedUrl=localStorage.getItem("ds_social_url"), savedKey=localStorage.getItem("ds_social_key");
  if(savedUrl) $("projectUrl").value=savedUrl;
  if(savedKey) $("publishableKey").value=savedKey;
@@ -130,16 +137,40 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
   if(data.session) await loggedIn(data.user);
   else alert("Account request ho gayi. Email verification link check karein, phir login karein.");
  });
+
  $("loginBtn").addEventListener("click",async()=>{
   if(!db) return alert("Pehle Connect karein.");
   const {data,error}=await db.auth.signInWithPassword({email:$("email").value.trim(),password:$("password").value});
   if(error) return alert(error.message);
   await loggedIn(data.user);
  });
+
+ // Facebook OAuth identity linking for the currently logged-in Social Hub user.
+ $("connectFacebookBtn").addEventListener("click", async()=>{
+  if(!db || !user) return alert("Pehle Social Hub mein login karein.");
+  socialStatus("Facebook authorization page open ho raha hai...");
+  const {error}=await db.auth.linkIdentity({
+   provider:"facebook",
+   options:{
+    scopes:"pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish,business_management",
+    redirectTo:location.origin + location.pathname
+   }
+  });
+  if(error){
+   socialStatus("Connection error: "+error.message);
+   alert("Facebook connection error: "+error.message);
+  }
+ });
+
  async function loggedIn(u){
   user=u; setVisible("authCard",false);setVisible("appCard",true);setVisible("productsCard",true);
-  $("loggedInAs").textContent="Logged in: "+u.email;status("Login successful.");await loadProducts();
+  $("loggedInAs").textContent="Logged in: "+u.email;
+  const {data:{user:currentUser}}=await db.auth.getUser();
+  const facebookIdentity=(currentUser?.identities||[]).some(i=>i.provider==="facebook");
+  socialStatus(facebookIdentity?"Facebook identity linked to your Social Hub account.":"Facebook / Instagram abhi connect nahi kiye gaye.");
+  status("Login successful.");await loadProducts();
  }
+
  $("logoutBtn").addEventListener("click",async()=>{
   await db.auth.signOut();user=null;setVisible("appCard",false);setVisible("productsCard",false);setVisible("captionCard",false);setVisible("authCard",true);
  });
@@ -195,29 +226,19 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
    const cat=document.createElement("div");cat.className="muted";cat.textContent=p.category||"";box.appendChild(cat);
    const desc=document.createElement("p");desc.textContent=p.description||"";box.appendChild(desc);
    const row=document.createElement("div");row.className="actions";
-   row.append(
-    makeButton("Edit","secondary",()=>startEdit(p)),
-    makeButton("Delete","danger",()=>deleteProduct(p)),
-    makeButton("Caption","",()=>showCaption(p))
-   );
+   row.append(makeButton("Edit","secondary",()=>startEdit(p)),makeButton("Delete","danger",()=>deleteProduct(p)),makeButton("Caption","",()=>showCaption(p)));
    box.appendChild(row);
    const shareTitle=document.createElement("div");shareTitle.className="note";shareTitle.style.marginTop="10px";shareTitle.textContent="Share this product:";box.appendChild(shareTitle);
    const shareRow=document.createElement("div");shareRow.className="actions";
-   shareRow.append(
-    makeButton("Facebook","light",()=>shareProduct("facebook",p)),
-    makeButton("Instagram","light",()=>shareProduct("instagram",p)),
-    makeButton("TikTok","light",()=>shareProduct("tiktok",p)),
-    makeButton("YouTube","light",()=>shareProduct("youtube",p)),
-    makeButton("WhatsApp","light",()=>shareProduct("whatsapp",p))
-   );
+   shareRow.append(makeButton("Facebook","light",()=>shareProduct("facebook",p)),makeButton("Instagram","light",()=>shareProduct("instagram",p)),makeButton("TikTok","light",()=>shareProduct("tiktok",p)),makeButton("YouTube","light",()=>shareProduct("youtube",p)),makeButton("WhatsApp","light",()=>shareProduct("whatsapp",p)));
    box.appendChild(shareRow);
    const nativeRow=document.createElement("div");nativeRow.className="actions";
    nativeRow.append(makeButton("Share Image + Caption","",()=>nativeShareProduct(p)));
-   box.appendChild(nativeRow);
-   host.appendChild(box);
+   box.appendChild(nativeRow);host.appendChild(box);
   }
   if(!data||!data.length)host.textContent="Abhi koi product add nahi hua.";
  }
+
  function makeButton(label,cls,fn){const b=document.createElement("button");b.textContent=label;if(cls)b.className=cls;b.addEventListener("click",fn);return b;}
  function startEdit(p){
   $("editId").value=p.id;$("oldImagePath").value=p.image_path||"";
@@ -227,16 +248,16 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
   window.scrollTo({top:0,behavior:"smooth"});status("Product edit karein. Nayi image optional hai.");
  }
  async function deleteProduct(p){
-  if(!confirm('"' + p.name + '" delete karna hai?'))return;
+  if(!confirm('"'+p.name+'" delete karna hai?'))return;
   const {error}=await db.from("social_products").delete().eq("id",p.id);
   if(error){status("Delete error: "+error.message);return;}
   if(p.image_path)await db.storage.from("social-product-images").remove([p.image_path]);
   status("Product delete ho gaya.");setVisible("captionCard",false);await loadProducts();
  }
  async function getProductImageFile(p){
-  if(!p.image_path) return null;
+  if(!p.image_path)return null;
   const {data,error}=await db.storage.from("social-product-images").download(p.image_path);
-  if(error) throw error;
+  if(error)throw error;
   const ext=(p.image_path.split(".").pop()||"jpg").toLowerCase();
   const mime=ext==="png"?"image/png":ext==="webp"?"image/webp":"image/jpeg";
   return new File([data],(p.name||"product").replace(/[^a-z0-9_-]/gi,"-")+"."+ext,{type:mime});
@@ -245,45 +266,19 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
   const caption=makeCaption(p);
   try{
    const file=await getProductImageFile(p);
-   if(file && navigator.share && navigator.canShare && navigator.canShare({files:[file]})){
-    await navigator.share({title:p.name,text:caption,files:[file]});
-   }else if(navigator.share){
-    await navigator.share({title:p.name,text:caption});
-   }else{
-    await navigator.clipboard.writeText(caption);
-    alert("Caption copy ho gaya. Platform open karke image select/upload karein.");
-   }
-  }catch(e){
-   if(e.name!=="AbortError") alert("Share menu available nahi hua. Caption copy karke platform par image manually upload karein.");
-  }
+   if(file&&navigator.share&&navigator.canShare&&navigator.canShare({files:[file]}))await navigator.share({title:p.name,text:caption,files:[file]});
+   else if(navigator.share)await navigator.share({title:p.name,text:caption});
+   else{await navigator.clipboard.writeText(caption);alert("Caption copy ho gaya. Platform open karke image select/upload karein.");}
+  }catch(e){if(e.name!=="AbortError")alert("Share menu available nahi hua. Caption copy karke platform par image manually upload karein.");}
  }
  async function shareProduct(platform,p){
-  const caption=makeCaption(p);
-  try{await navigator.clipboard.writeText(caption);}catch(e){}
-  const destinations={
-   facebook:"https://www.facebook.com/",
-   instagram:"https://www.instagram.com/",
-   tiktok:"https://www.tiktok.com/upload",
-   youtube:"https://studio.youtube.com/",
-   whatsapp:"https://wa.me/?text="+encodeURIComponent(caption)
-  };
-  if(platform==="whatsapp"){
-   window.open(destinations.whatsapp,"_blank","noopener");
-   return;
-  }
+  const caption=makeCaption(p);try{await navigator.clipboard.writeText(caption);}catch(e){}
+  const destinations={facebook:"https://www.facebook.com/",instagram:"https://www.instagram.com/",tiktok:"https://www.tiktok.com/upload",youtube:"https://studio.youtube.com/",whatsapp:"https://wa.me/?text="+encodeURIComponent(caption)};
   window.open(destinations[platform],"_blank","noopener");
-  if(platform==="facebook"){
-   alert("Facebook open ho gaya aur caption copy kar diya hai. Create post mein image select karke caption paste karein. Groups/Page posting aapke Facebook permissions ke mutabiq hogi.");
-  }else if(platform==="instagram"){
-   alert("Instagram open ho gaya aur caption copy kar diya hai. Create par ja kar product image upload karein aur caption paste karein.");
-  }else if(platform==="tiktok"){
-   alert("TikTok upload page open ho gaya aur caption copy kar diya hai. Video select karein; photo post availability account/app par depend karti hai.");
-  }else if(platform==="youtube"){
-   alert("YouTube Studio open ho gaya aur caption copy kar diya hai. Video upload karke title/description paste karein. YouTube par image-only product post nahi, video/Short upload karein.");
-  }
+  if(platform!=="whatsapp")alert("Caption copy kar diya hai. Image/video platform par manually upload karein.");
  }
  function makeCaption(p){
-  const price=p.price==null?"":("\nPrice: Rs. "+Number(p.price).toLocaleString("en-PK"));
+  const price=p.price==null?"":"\nPrice: Rs. "+Number(p.price).toLocaleString("en-PK");
   return `${p.name}\n${p.description||"Quality product at an affordable price."}${price}\n\nNationwide Delivery Available\nLimited Stock Available\n\nOrder ke liye WhatsApp karein: 0324-0501456\nDiscount Store – 388 JB Jhang Road, Toba Tek Singh\n\n#DiscountStore #OnlineShopping #PakistanShopping`;
  }
  async function showCaption(p){
@@ -291,17 +286,9 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
   $("captionText").textContent=makeCaption(p);setVisible("captionCard",true);
   $("captionCard").scrollIntoView({behavior:"smooth",block:"start"});
  }
- $("copyCaptionBtn").addEventListener("click",async()=>{
-  if(!activeProduct)return;await navigator.clipboard.writeText(makeCaption(activeProduct));alert("Caption copy ho gaya.");
- });
- $("whatsappBtn").addEventListener("click",()=>{
-  if(!activeProduct)return;const text=encodeURIComponent(makeCaption(activeProduct));
-  window.open("https://wa.me/?text="+text,"_blank","noopener");
- });
- $("facebookBtn").addEventListener("click",()=>{
-  const shareUrl=encodeURIComponent(location.href);
-  window.open("https://www.facebook.com/sharer/sharer.php?u="+shareUrl,"_blank","noopener");
- });
+ $("copyCaptionBtn").addEventListener("click",async()=>{if(!activeProduct)return;await navigator.clipboard.writeText(makeCaption(activeProduct));alert("Caption copy ho gaya.");});
+ $("whatsappBtn").addEventListener("click",()=>{if(!activeProduct)return;window.open("https://wa.me/?text="+encodeURIComponent(makeCaption(activeProduct)),"_blank","noopener");});
+ $("facebookBtn").addEventListener("click",()=>{window.open("https://www.facebook.com/sharer/sharer.php?u="+encodeURIComponent(location.href),"_blank","noopener");});
  $("instagramBtn").addEventListener("click",()=>window.open("https://www.instagram.com/","_blank","noopener"));
  $("tiktokBtn").addEventListener("click",()=>window.open("https://www.tiktok.com/upload","_blank","noopener"));
  $("youtubeBtn").addEventListener("click",()=>window.open("https://studio.youtube.com/","_blank","noopener"));
