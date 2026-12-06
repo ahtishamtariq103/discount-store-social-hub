@@ -29,7 +29,7 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
 <div class="wrap">
  <div class="card">
   <h1>Discount Store Social Hub</h1>
-  <p class="muted">Manage products, create captions and prepare social media posts.</p>
+  <p class="muted">Manage products, create captions and publish social media posts.</p>
  </div>
 
  <section class="card" id="setupCard">
@@ -57,10 +57,9 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
    <button class="secondary" id="logoutBtn">Logout</button>
   </div>
   <div class="card" style="box-shadow:none;border:1px solid #eee;margin-top:12px">
-   <h2>Social Accounts</h2>
-   <p class="note">Facebook login se account identity link hogi. Is se abhi automatic posting enable nahi hoti; publishing ke liye secure backend aur platform approvals bhi darkaar hain.</p>
-   <button id="connectFacebookBtn">Connect Facebook & Instagram</button>
-   <div id="socialStatus" class="status">Facebook / Instagram abhi connect nahi kiye gaye.</div>
+   <h2>Facebook & Instagram Publishing</h2>
+   <p class="note">Meta API ke zariye product ki photo aur caption directly Facebook Page aur Instagram Business account par publish hoga. Pehle public image URL aur Meta permissions kaam karna zaroori hai.</p>
+   <div id="socialStatus" class="status">Publishing backend ready hone ki checking login ke baad hogi.</div>
   </div>
   <input id="editId" type="hidden">
   <input id="oldImagePath" type="hidden">
@@ -80,8 +79,8 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
 
  <section class="card" id="productsCard" hidden>
   <h2>Your Products</h2>
-  <p class="muted">Har product ko edit/delete karein ya usi product ko social platforms par share karne ke liye tayyar karein.</p>
-  <p class="note">Share buttons platform kholte hain aur caption copy karte hain. Final upload/post platform par confirm karna hoga.</p>
+  <p class="muted">Har product ko edit/delete karein, caption banayein, ya Facebook Page aur Instagram par publish karein.</p>
+  <p class="note">Direct publishing sirf Facebook Page aur Instagram photo posts ke liye configured hai. TikTok, YouTube aur WhatsApp ke buttons manual sharing ke liye hain.</p>
   <div id="products" class="products"></div>
  </section>
 
@@ -145,29 +144,10 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
   await loggedIn(data.user);
  });
 
- // Facebook OAuth identity linking for the currently logged-in Social Hub user.
- $("connectFacebookBtn").addEventListener("click", async()=>{
-  if(!db || !user) return alert("Pehle Social Hub mein login karein.");
-  socialStatus("Facebook authorization page open ho raha hai...");
-  const {error}=await db.auth.linkIdentity({
-   provider:"facebook",
-   options:{
-    scopes:"pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish,business_management",
-    redirectTo:location.origin + location.pathname
-   }
-  });
-  if(error){
-   socialStatus("Connection error: "+error.message);
-   alert("Facebook connection error: "+error.message);
-  }
- });
-
  async function loggedIn(u){
   user=u; setVisible("authCard",false);setVisible("appCard",true);setVisible("productsCard",true);
   $("loggedInAs").textContent="Logged in: "+u.email;
-  const {data:{user:currentUser}}=await db.auth.getUser();
-  const facebookIdentity=(currentUser?.identities||[]).some(i=>i.provider==="facebook");
-  socialStatus(facebookIdentity?"Facebook identity linked to your Social Hub account.":"Facebook / Instagram abhi connect nahi kiye gaye.");
+  socialStatus("Meta publishing backend configured hai. Product card par Publish buttons se test karein.");
   status("Login successful.");await loadProducts();
  }
 
@@ -228,15 +208,56 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
    const row=document.createElement("div");row.className="actions";
    row.append(makeButton("Edit","secondary",()=>startEdit(p)),makeButton("Delete","danger",()=>deleteProduct(p)),makeButton("Caption","",()=>showCaption(p)));
    box.appendChild(row);
-   const shareTitle=document.createElement("div");shareTitle.className="note";shareTitle.style.marginTop="10px";shareTitle.textContent="Share this product:";box.appendChild(shareTitle);
+   const publishTitle=document.createElement("div");publishTitle.className="note";publishTitle.style.marginTop="10px";publishTitle.textContent="Automatic photo publishing:";box.appendChild(publishTitle);
+   const publishRow=document.createElement("div");publishRow.className="actions";
+   publishRow.append(makeButton("Publish Facebook","",()=>publishProduct(p,["facebook"])),makeButton("Publish Instagram","",()=>publishProduct(p,["instagram"])));
+   box.appendChild(publishRow);
+   const bothRow=document.createElement("div");bothRow.className="actions";
+   bothRow.append(makeButton("Publish Both","",()=>publishProduct(p,["facebook","instagram"])));
+   box.appendChild(bothRow);
+   const shareTitle=document.createElement("div");shareTitle.className="note";shareTitle.style.marginTop="10px";shareTitle.textContent="Manual sharing:";box.appendChild(shareTitle);
    const shareRow=document.createElement("div");shareRow.className="actions";
-   shareRow.append(makeButton("Facebook","light",()=>shareProduct("facebook",p)),makeButton("Instagram","light",()=>shareProduct("instagram",p)),makeButton("TikTok","light",()=>shareProduct("tiktok",p)),makeButton("YouTube","light",()=>shareProduct("youtube",p)),makeButton("WhatsApp","light",()=>shareProduct("whatsapp",p)));
+   shareRow.append(makeButton("TikTok","light",()=>shareProduct("tiktok",p)),makeButton("YouTube","light",()=>shareProduct("youtube",p)),makeButton("WhatsApp","light",()=>shareProduct("whatsapp",p)));
    box.appendChild(shareRow);
    const nativeRow=document.createElement("div");nativeRow.className="actions";
    nativeRow.append(makeButton("Share Image + Caption","",()=>nativeShareProduct(p)));
    box.appendChild(nativeRow);host.appendChild(box);
   }
   if(!data||!data.length)host.textContent="Abhi koi product add nahi hua.";
+ }
+
+ async function publishProduct(p,platforms){
+  if(!user||!db)return alert("Pehle Social Hub mein login karein.");
+  if(!p.image_path)return alert("Is product ki image upload nahi hai. Pehle product edit karke image add karein.");
+  const buttons=[...document.querySelectorAll(".product button")];
+  buttons.forEach(b=>{if(b.textContent.startsWith("Publish "))b.disabled=true;});
+  status("Publishing request bheji ja rahi hai...");
+  socialStatus("Image aur caption Meta ko bheje ja rahe hain. Is process mein kuch waqt lag sakta hai.");
+  try{
+   const {data:{publicUrl},error:urlError}=db.storage.from("social-product-images").getPublicUrl(p.image_path);
+   if(urlError)throw urlError;
+   if(!publicUrl)throw new Error("Public image URL nahi mil saka. Storage bucket public honi chahiye.");
+   const {data,error}=await db.functions.invoke("publish-social-post",{
+    body:{image_url:publicUrl,caption:makeCaption(p),platforms}
+   });
+   if(error)throw error;
+   const result=data||{};
+   const lines=[];
+   if(result.facebook)lines.push("Facebook: "+(result.facebook.success?"Published":"Failed")+(result.facebook.id?" (Post ID: "+result.facebook.id+")":(result.facebook.error?" — "+result.facebook.error:"")));
+   if(result.instagram)lines.push("Instagram: "+(result.instagram.success?"Published":"Failed")+(result.instagram.id?" (Media ID: "+result.instagram.id+")":(result.instagram.error?" — "+result.instagram.error:"")));
+   if(result.success===false)throw new Error(result.message||JSON.stringify(result));
+   const message=lines.length?lines.join("\n"):JSON.stringify(result,null,2);
+   status("Publishing response:\n"+message);
+   socialStatus(message);
+   alert(message);
+  }catch(e){
+   const msg=e.message||"Publishing failed.";
+   status("Publish error: "+msg);
+   socialStatus("Publish error: "+msg);
+   alert("Publish error: "+msg);
+  }finally{
+   buttons.forEach(b=>{if(b.textContent.startsWith("Publish "))b.disabled=false;});
+  }
  }
 
  function makeButton(label,cls,fn){const b=document.createElement("button");b.textContent=label;if(cls)b.className=cls;b.addEventListener("click",fn);return b;}
@@ -273,7 +294,7 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
  }
  async function shareProduct(platform,p){
   const caption=makeCaption(p);try{await navigator.clipboard.writeText(caption);}catch(e){}
-  const destinations={facebook:"https://www.facebook.com/",instagram:"https://www.instagram.com/",tiktok:"https://www.tiktok.com/upload",youtube:"https://studio.youtube.com/",whatsapp:"https://wa.me/?text="+encodeURIComponent(caption)};
+  const destinations={tiktok:"https://www.tiktok.com/upload",youtube:"https://studio.youtube.com/",whatsapp:"https://wa.me/?text="+encodeURIComponent(caption)};
   window.open(destinations[platform],"_blank","noopener");
   if(platform!=="whatsapp")alert("Caption copy kar diya hai. Image/video platform par manually upload karein.");
  }
