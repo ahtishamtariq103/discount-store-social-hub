@@ -240,7 +240,21 @@ button:disabled{opacity:.5;cursor:not-allowed}label{font-size:13px;font-weight:6
    const {data,error}=await db.functions.invoke("publish-social-post",{
     body:{image_url:publicUrl,caption:makeCaption(p),platforms}
    });
-   if(error)throw error;
+   if(error){
+    let detail=error.message||"Edge Function request failed.";
+    try{
+     if(error.context && typeof error.context.clone==="function"){
+      const bodyText=await error.context.clone().text();
+      if(bodyText){
+       try{
+        const parsed=JSON.parse(bodyText);
+        detail=parsed.error||parsed.message||bodyText;
+       }catch(_){detail=bodyText;}
+      }
+     }
+    }catch(_){}
+    throw new Error(detail);
+   }
    const result=data||{};
    const lines=[];
    if(result.facebook)lines.push("Facebook: "+(result.facebook.success?"Published":"Failed")+(result.facebook.id?" (Post ID: "+result.facebook.id+")":(result.facebook.error?" — "+result.facebook.error:"")));
